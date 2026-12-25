@@ -29,6 +29,17 @@ test "reads the command after any prompt" {
     }
 }
 
+test "a space typed after a prompt that has none" {
+    // `cmd`: the command starts with that space, so it is not to be remembered.
+    let t = TypedLine.new()
+    assert press(mut t, screen("C:\\me>"), .Text(" ")) == .Pass
+    assert t.on_screen(screen("C:\\me> dir")) == .Some(" dir")
+    assert t.key(screen("C:\\me> dir"), .None, true, false, .Enter, 9000000000u64) == .Entered(" dir")
+    let other = TypedLine.new()
+    assert press(mut other, screen("PS C:\\me> "), .Text("d")) == .Pass
+    assert other.on_screen(screen("PS C:\\me> dir")) == .Some("dir")
+}
+
 test "nothing to read in a full-screen program or with the cursor hidden" {
     let t = vt.Terminal.new(10u64, 40u64)
     t.feed_str("me@host:~$$ ls\x1b[?1049h")

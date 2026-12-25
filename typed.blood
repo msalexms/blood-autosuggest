@@ -132,7 +132,11 @@ priv fn is_bare_prompt(line: str) -> bool {
 
 /// What is typed on the line, as the screen shows it.
 pub fn TypedLine.on_screen(t: TypedLine, line: ScreenLine) -> Option<str> {
-    if after_prompt(line.before) is .Some(rest) { return .Some(rest) }
+    if after_prompt(line.before) is .Some(rest) {
+        // The prompt of `cmd` has no space, so the one after it was typed.
+        if t.prompt is .Some(prompt) && !prompt.ends_with(" ") && line.before == "$prompt $rest" { return .Some(" $rest") }
+        return .Some(rest)
+    }
     let .Some(prompt) = t.prompt else { return .None }
     if line.before.starts_with(prompt) { .Some(line.before[prompt.len()..line.before.len()].clone()) } else { .None }
 }
