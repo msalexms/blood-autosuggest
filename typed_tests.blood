@@ -19,11 +19,11 @@ test "reads the command after any prompt" {
         // It wraps at column 40.
         ("me@host:~/src$$ cat a-file-with-a-rather-long-name.txt", "cat a-file-with-a-rather-long-name.txt"),
     ]
-    for c in cases { assert (TypedLine {}.on_screen(screen(c.0)) ?? "-") == c.1 }
-    assert TypedLine {}.on_screen(screen("Name: bob")).is_none()
+    for c in cases { assert (TypedLine.new().on_screen(screen(c.0)) ?? "-") == c.1 }
+    assert TypedLine.new().on_screen(screen("Name: bob")).is_none()
     // Other prompts are learnt when typing starts.
     for prompt in ["➜  src git:(main) ✗ ", "$$ ", "[14:02] src ❯ "] {
-        let t = TypedLine {}
+        let t = TypedLine.new()
         assert press(mut t, screen(prompt), .Text("l")) == .Pass
         assert (t.on_screen(screen("${prompt}ls -l")) ?? "-") == "ls -l"
     }
@@ -41,23 +41,23 @@ test "Tab and right take the suggestion" {
     let line = screen("me@host:~$$ git st")
     let git: Option<str> = .Some("git status")
     for i in 0u64..2u64 {
-        let t = TypedLine {}
+        let t = TypedLine.new()
         let .Some(found) = t.lookup(line) else { assert false }
         assert found.0 == "git st"
         assert t.key(line, git, true, false, if i == 0u64 { .Tab } else { .Right }, 1u64) == .Type("atus")
         // Enter right after, before the echo arrives.
         assert press(mut t, line, .Enter) == .Entered("git status")
     }
-    let fresh = TypedLine {}
+    let fresh = TypedLine.new()
     // Without a suggestion, or with Tab left to the shell, the key goes through.
     assert press(mut fresh, line, .Tab) == .Pass
-    let unused = TypedLine {}
+    let unused = TypedLine.new()
     assert unused.key(line, git, false, false, .Tab, 1u64) == .Pass
     // Typed faster than the echo: only what is missing is sent.
-    let t = TypedLine {}
+    let t = TypedLine.new()
     assert t.key(line, git, true, false, .Text("a"), 1u64) == .Pass
     assert t.key(line, git, true, false, .Tab, 2u64) == .Type("tus")
-    let other = TypedLine {}
+    let other = TypedLine.new()
     assert other.key(line, git, true, false, .Text("x"), 1u64) == .Pass
     assert other.key(line, git, true, false, .Tab, 2u64) == .Pass
 }
@@ -65,15 +65,15 @@ test "Tab and right take the suggestion" {
 test "Tab also takes the suggestion of the shell" {
     let line = screen("PS C:\\> git st\x1b[97;2;3matus\x1b[0m\x1b[4D")
     assert line.shell_suggests && line.after == "atus"
-    assert TypedLine {}.lookup(line).is_none()
-    let one = TypedLine {}
+    assert TypedLine.new().lookup(line).is_none()
+    let one = TypedLine.new()
     assert press(mut one, line, .Tab) == .PressRight
-    let two = TypedLine {}
+    let two = TypedLine.new()
     assert press(mut two, line, .Enter) == .Entered("git st")
 }
 
 test "only what the screen shows is remembered" {
-    let t = TypedLine {}
+    let t = TypedLine.new()
     // A password isn't echoed, at a prompt of its own or at one like the shell's.
     for prompt in ["[sudo] password for me: ", "me@host:~$$ "] {
         assert press(mut t, screen(prompt), .Text("hunter2")) == .Pass

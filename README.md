@@ -26,7 +26,7 @@ In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.0" } }
+    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.1" } }
 ]
 ```
 
@@ -36,7 +36,7 @@ Then run `blood pkg lock`.
 
 ```blood
 let history = autosuggest.History.parse(text_of_the_file)
-let typed = autosuggest.TypedLine {}        // one per terminal
+let typed = autosuggest.TypedLine.new()       // one per terminal
 
 // When drawing, with the snapshot of a `vt.Terminal`:
 if autosuggest.read_line(snapshot) is .Some(line) && typed.lookup(line) is .Some(found) {
@@ -66,6 +66,7 @@ match typed.key(line, suggestion, true, false, .Tab, now_ns) {
 | `line_of(place, command)` | The line to add at the end of the file |
 | `may_hold_a_secret(command)` | Whether a command may carry a password or a key |
 | `read_line(snapshot)` | The line of the cursor, joined if it wraps |
+| `TypedLine.new()` | The line of a terminal, one for each |
 | `TypedLine.lookup(line)` | What is typed, and the cells there are for a suggestion |
 | `TypedLine.key(...)` | What to do with a key: `Pass`, `Type`, `PressRight` or `Entered` |
 | `TypedLine.on_screen(line)`, `TypedLine.forget()` | The command on the screen; start over |

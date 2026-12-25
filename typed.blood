@@ -47,6 +47,8 @@ pub struct TypedLine {
     priv last_ns: Option<u64> = .None
 }
 
+pub fn TypedLine.new() -> TypedLine { TypedLine {} }
+
 /// After this long without typing, the screen has caught up.
 priv const SETTLED_NS: u64 = 500_000_000
 
