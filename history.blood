@@ -1,0 +1,113 @@
+/// The commands a person typed, to offer them again. Pure: you keep the text of the file.
+namespace autosuggest
+
+/// The commands kept; the oldest ones are dropped.
+pub const MAX_ENTRIES: u64 = 5000
+
+/// A command and the place where it was typed, as `family:name`: `posix:ana@web`,
+/// `powershell:local`. Shells of one family speak the same language.
+pub struct Entry {
+    place: str
+    command: str
+}
+
+/// Oldest first, and none repeated for a place.
+pub struct History {
+    entries: Vec<Entry> = []
+}
+
+/// Reads one `place<TAB>command` per line, oldest first. Lines without a tab are left out, and of
+/// the repeated ones the last stays.
+pub fn History.parse(text: str) -> History {
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    let back: Vec<Entry> = []
+    let lines: Vec<str> = []
+    for line in text.lines() { lines.push(line.clone()) }
+    let i: u64 = lines.len()
+    while i > 0u64 && back.len() < MAX_ENTRIES {
+        i -= 1u64
+        let line: str = lines[i].clone()
+        let tab: u64 = std.text.find_byte_in(line, 0u64, line.len(), '\t')
+        if tab == line.len() || seen.contains(line) { continue }
+        seen.insert(line.clone(), true)
+        back.push(Entry { place: line[0u64..tab].clone(), command: line[tab + 1u64..line.len()].clone() })
+    }
+    let entries: Vec<Entry> = []
+    let n: u64 = back.len()
+    for k in 0u64..n { entries.push(back[n - 1u64 - k].clone()) }
+    History { entries: move entries }
+}
+
+/// The text that `parse` reads.
+pub fn History.text(h: History) -> str {
+    let out: str = ""
+    for e in h.entries { out.push(line_of(e.place, e.command)) }
+    out
+}
+
+/// The line of one command, to add at the end of the file.
+pub fn line_of(place: str, command: str) -> str { "${place}\t${command}\n" }
+
+/// Remembers a command, and says whether it did: not one that starts with a space, as in the
+/// shells, nor one that `may_hold_a_secret`, nor the same one twice in a row.
+pub fn History.record(mut h: History, place: str, typed: str) -> bool {
+    let command: str = typed.trim_end().clone()
+    if command.starts_with(" ") || command.len() < 2u64 || command.len() > 1000u64 { return false }
+    if place.contains("\t") || place.contains("\n") { return false }
+    for b in std.bytes.of_str(command) { if b < 32u8 || b == 127u8 { return false } }
+    if may_hold_a_secret(command) { return false }
+    let n: u64 = h.entries.len()
+    if n > 0u64 && h.entries[n - 1u64].place == place && h.entries[n - 1u64].command == command { return false }
+    for i in 0u64..n {
+        if h.entries[i].place == place && h.entries[i].command == command {
+            try { let _ = h.entries.remove(i)? } catch { _ => {} }
+            break
+        }
+    }
+    if h.entries.len() >= MAX_ENTRIES { try { let _ = h.entries.remove(0u64)? } catch { _ => {} } }
+    h.entries.push(Entry { place: place.clone(), command })
+    true
+}
+
+/// The last command that goes on from `typed`: one of this place, or else of one of its family.
+pub fn History.suggest(h: History, place: str, typed: str) -> Option<str> {
+    if typed.trim().is_empty() { return .None }
+    let family: str = family_of(place)
+    let other: Option<u64> = .None
+    let i: u64 = h.entries.len()
+    while i > 0u64 {
+        i -= 1u64
+        if h.entries[i].command.len() <= typed.len() || !h.entries[i].command.starts_with(typed) { continue }
+        if h.entries[i].place == place { return .Some(h.entries[i].command.clone()) }
+        if other.is_none() && family_of(h.entries[i].place) == family { other = .Some(i) }
+    }
+    if other is .Some(at) { .Some(h.entries[at].command.clone()) } else { .None }
+}
+
+priv fn index_of(s: str, what: str) -> Option<u64> { try { .Some(s.find(what)?) } catch { _ => .None } }
+
+priv fn family_of(place: str) -> str { place[0u64..std.text.find_byte_in(place, 0u64, place.len(), ':')].clone() }
+
+priv const SECRET_WORDS: [str; 13] = [
+    "passw", "asplaintext", "token", "secret", "apikey", "api_key", "api-key", "bearer", "sshpass", "credential",
+    "_key=", "authorization", "private",
+]
+
+/// Whether a command may carry a password or a key. It prefers to leave out too many.
+pub fn may_hold_a_secret(command: str) -> bool {
+    let c: str = std.text.ascii_lower_str(command)
+    for word in SECRET_WORDS { if c.contains(word) { return true } }
+    // scheme://user:password@host
+    if index_of(c, "://") is .Some(at) {
+        let rest: str = c[at + 3u64..c.len()].clone()
+        let host: str = rest[0u64..std.text.find_byte_in(rest, 0u64, rest.len(), '/')].clone()
+        let sign: u64 = std.text.find_byte_in(host, 0u64, host.len(), '@')
+        if sign < host.len() && host[0u64..sign].contains(":") { return true }
+    }
+    if !c.contains("mysql") && !c.contains("mariadb") { return false }
+    // Their password goes glued to -p.
+    for word in c.split(" ") {
+        if word.starts_with("-p") && word.len() > 2u64 && !word.contains("=") { return true }
+    }
+    false
+}

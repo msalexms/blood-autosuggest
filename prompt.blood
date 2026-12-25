@@ -1,0 +1,93 @@
+namespace autosuggest
+
+/// Whether a line starts with a shell prompt of the usual shapes: `user@host:~$`, `[user@host ~]#`,
+/// `PS C:\>`, `C:\>`, or the arrow of starship and similar.
+pub fn is_prompt_line(line: str) -> bool {
+    let l: str = line.trim_start().clone()
+    // Before the prompt, a Python or conda environment: `(venv) `.
+    if l.starts_with("(") && index_of(l, ") ") is .Some(at) { l = l[at + 2u64..l.len()].clone() }
+    if l == "❯" || l == "➜" { return true }
+    if l.starts_with("❯ ") || l.starts_with("➜ ") || l.starts_with("λ ") { return true }
+    cwd_from_prompt(l).is_some()
+}
+
+/// The folder that a prompt names: `~/src` in `ana@web:~/src$ ls`, `C:\src` in `PS C:\src> dir`.
+pub fn cwd_from_prompt(line: str) -> Option<str> {
+    let t: str = line.trim_start().clone()
+    if t.is_empty() { return .None }
+    if t.starts_with("[") && index_of(t, "]") is .Some(close) {
+        let after: str = t[close + 1u64..t.len()].clone()
+        if ends_prompt(after, 0u64) {
+            let inside: str = t[1u64..close].trim().clone()
+            let gap: u64 = first_space(inside)
+            if gap < inside.len() && is_user_at_host(inside[0u64..gap]) { return posix_folder(inside[gap + 1u64..inside.len()]) }
+        }
+    }
+    if index_of(t, ":") is .Some(colon) && is_user_at_host(t[0u64..colon]) {
+        let rest: str = t[colon + 1u64..t.len()].trim_start().clone()
+        if rest.starts_with("/") || rest.starts_with("~") {
+            for i in 0u64..rest.len() { if ends_prompt(rest, i) { return posix_folder(rest[0u64..i]) } }
+        }
+    }
+    // PowerShell (`PS C:\Users\me>`) and cmd (`C:\Users\me>`), here or over SSH.
+    let win: str = if t.starts_with("PS ") { t[3u64..t.len()].clone() } else { t.clone() }
+    let end: u64 = std.text.find_byte_in(win, 0u64, win.len(), '>')
+    if end == win.len() || end < 3u64 || !is_letter(win.byte(0u64)) || win.byte(1u64) != ':' || win.byte(2u64) != 92u8 { return .None }
+    for i in 0u64..end { if win.byte(i) == '<' || win.byte(i) == '|' || win.byte(i) == '"' || win.byte(i) == '*' || win.byte(i) == '?' { return .None } }
+    .Some(win[0u64..end].clone())
+}
+
+/// The folder that the title of a terminal names, as bash and Git Bash write it: `ana@web: ~/src`,
+/// `[ana@web ~]`, `~/src`, `MINGW64:/c/Users/ana`.
+pub fn cwd_from_title(title: str) -> Option<str> {
+    let t: str = title.trim().clone()
+    if t.is_empty() || has_control(t) { return .None }
+    if t.starts_with("[") && t.ends_with("]") && t.len() > 2u64 {
+        let inside: str = t[1u64..t.len() - 1u64].trim().clone()
+        let gap: u64 = first_space(inside)
+        if gap < inside.len() && is_user_at_host(inside[0u64..gap]) { return posix_folder(inside[gap + 1u64..inside.len()]) }
+        if index_of(inside, ":") is .Some(at) && is_user_at_host(inside[0u64..at]) { return posix_folder(inside[at + 1u64..inside.len()]) }
+    }
+    let colon: Option<u64> = index_of(t, ":")
+    if colon is .Some(at) && is_user_at_host(t[0u64..at]) { return posix_folder(t[at + 1u64..t.len()]) }
+    if t == "~" || t.starts_with("~/") || t.starts_with("/") { return posix_folder(t) }
+    if colon is .Some(at) {
+        for env in ["MINGW64", "MINGW32", "UCRT64", "CLANG64", "CLANGARM64", "MSYS"] {
+            if t[0u64..at] == env && t[at + 1u64..t.len()].starts_with("/") { return posix_folder(t[at + 1u64..t.len()]) }
+        }
+    }
+    .None
+}
+
+/// `$`, `#` or `%` at `i`, and nothing or a space after it.
+priv fn ends_prompt(s: str, i: u64) -> bool {
+    if i >= s.len() { return false }
+    let b: u8 = s.byte(i)
+    (b == '$' || b == '#' || b == '%') && (i + 1u64 == s.len() || s.byte(i + 1u64) == ' ')
+}
+
+priv fn is_letter(b: u8) -> bool { (b | 32u8) >= 'a' && (b | 32u8) <= 'z' }
+
+priv fn first_space(s: str) -> u64 {
+    for i in 0u64..s.len() { if s.byte(i) == ' ' || s.byte(i) == 9u8 { return i } }
+    s.len()
+}
+
+priv fn has_control(s: str) -> bool {
+    for i in 0u64..s.len() { if s.byte(i) < 32u8 || s.byte(i) == 127u8 { return true } }
+    false
+}
+
+priv fn is_user_at_host(s: str) -> bool {
+    let t: str = s.trim().clone()
+    let at: u64 = std.text.find_byte_in(t, 0u64, t.len(), '@')
+    first_space(t) == t.len() && at > 0u64 && at + 1u64 < t.len()
+}
+
+priv fn posix_folder(s: str) -> Option<str> {
+    let t: str = s.trim().clone()
+    if t.is_empty() || has_control(t) || !(t == "~" || t.starts_with("~/") || t.starts_with("/")) { return .None }
+    let n: u64 = t.len()
+    while n > 1u64 && t.byte(n - 1u64) == '/' { n -= 1u64 }
+    .Some(t[0u64..n].clone())
+}

@@ -1,0 +1,48 @@
+namespace autosuggest
+
+priv fn found(h: History, place: str, typed: str) -> str { h.suggest(place, typed) ?? "-" }
+
+test "suggests the last one used here before those of other places" {
+    let h = History {}
+    assert h.record("posix:a@one", "git status")
+    assert h.record("posix:a@one", "git stash")
+    assert h.record("posix:a@two", "git stage .")
+    assert h.record("powershell:local", "git stop")
+    assert found(h, "posix:a@one", "git st") == "git stash"
+    assert h.record("posix:a@one", "git status")
+    assert found(h, "posix:a@one", "git st") == "git status"
+    assert h.entries.len() == 4u64
+    assert found(h, "posix:b@three", "git st") == "git status"
+    assert found(h, "cmd:local", "git st") == "-"
+    assert found(h, "posix:a@one", "git status") == "-"
+    assert found(h, "posix:a@one", " ") == "-"
+    assert !h.record("posix:a@one", "git status")
+}
+
+test "leaves out secrets and what starts with a space" {
+    let h = History {}
+    for c in ["export API_KEY=abc", "mysql -uroot -phunter2", "curl https://me:pw@host/x", "sshpass -p x ssh a", " ls -la", "x", "a\x1bb", "$$env:TOKEN = 1"] {
+        assert !h.record("posix:a@one", c)
+    }
+    assert h.record("posix:a@one", "curl https://host/a@b:c")
+    assert h.record("posix:a@one", "mkdir -p a/b")
+    assert h.record("posix:a@one", "ls  ")
+    assert h.entries.len() == 3u64 && h.entries[2].command == "ls"
+}
+
+test "comes back from its text" {
+    let h = History.parse("p:x\tls -la\np:x\tcd /tmp\na broken line\np:x\tls -la\r\n\n")
+    assert h.entries.len() == 2u64
+    assert h.text() == "p:x\tcd /tmp\np:x\tls -la\n"
+    assert History.parse("").entries.len() == 0u64
+}
+
+test "drops the oldest" {
+    let h = History {}
+    for i in 0u64..MAX_ENTRIES + 3u64 { assert h.record("p:x", "echo ${i}") }
+    assert h.entries.len() == MAX_ENTRIES && h.entries[0].command == "echo 3"
+    let big: str = ""
+    for i in 0u64..MAX_ENTRIES + 3u64 { big.push(line_of("p:x", "echo ${i}")) }
+    let back = History.parse(big)
+    assert back.entries.len() == MAX_ENTRIES && back.entries[0].command == "echo 3"
+}

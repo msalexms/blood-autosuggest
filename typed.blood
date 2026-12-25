@@ -1,0 +1,217 @@
+namespace autosuggest
+
+/// The line of the screen where the cursor is, joined if it wraps.
+pub struct ScreenLine {
+    before: str
+    after: str
+    /// What follows the cursor is the shell's own suggestion (PSReadLine, fish, zsh).
+    shell_suggests: bool
+}
+
+/// What was pressed, before the shell gets it.
+pub enum Key {
+    Text(str),
+    Paste(str),
+    Enter,
+    Tab,
+    Right,
+    Backspace,
+    /// It drops the line: Ctrl+C, Ctrl+U, or Enter with a modifier.
+    Drop,
+    /// Any other that may change the line or move the cursor: arrows, Home, Delete, Ctrl+W...
+    Other,
+}
+
+/// What to do with a key.
+@derive(Eq, Show)
+pub enum Reply {
+    /// Send it to the shell as always.
+    Pass,
+    /// It took the suggestion: send this text in its place.
+    Type(str),
+    /// It took the suggestion of the shell itself: send → in its place.
+    PressRight,
+    /// Send it, and remember this command.
+    Entered(str),
+}
+
+/// Follows what is typed in a terminal, one per terminal. It is read off the screen, so it works in any
+/// shell, and what isn't echoed (a password) is never seen.
+pub struct TypedLine {
+    /// The text of the prompt, noted when typing starts, for those that can't be told by their shape.
+    priv prompt: Option<str> = .None
+    /// What was typed since the last Enter: the screen may be behind on a slow connection.
+    priv sent: str = ""
+    /// Some key changed the line in a way that only the screen shows.
+    priv unsure: bool = false
+    priv last_ns: Option<u64> = .None
+}
+
+/// After this long without typing, the screen has caught up.
+priv const SETTLED_NS: u64 = 500_000_000
+
+/// Reads the line of the cursor. `.None` when it can't be seen, or a full-screen program has the
+/// terminal.
+pub fn read_line(snap: vt.Snapshot) -> Option<ScreenLine> {
+    let .Visible { row, col, shape: _, blink: _ } = snap.cursor else { return .None }
+    if !(snap.screen is .Primary) || row >= snap.rows.len() { return .None }
+    let first: u64 = row
+    while first > 0u64 && row - first < 10u64 && snap.rows[first - 1u64].wrapped { first -= 1u64 }
+    let before: str = ""
+    let after: str = ""
+    let grey: bool = true
+    let at: u64 = first
+    loop {
+        let split: u64 = if at < row { snap.size.cols } else if at == row { col } else { 0u64 }
+        let done: u64 = 0u64
+        for run in snap.rows[at].runs {
+            for i in done..run.start_col { if i < split { before.push(" ") } else { after.push(" ") } }
+            done = run.end_col
+            if run.start_col < split && run.end_col > split && run.text.len() == run.end_col - run.start_col {
+                let cut: u64 = split - run.start_col
+                before.push(run.text[0u64..cut])
+                after.push(run.text[cut..run.text.len()])
+                if !run.text[cut..run.text.len()].trim().is_empty() && !is_grey(run.style) { grey = false }
+            } else if run.start_col < split {
+                before.push(run.text)
+            } else {
+                after.push(run.text)
+                if !run.text.trim().is_empty() && !is_grey(run.style) { grey = false }
+            }
+        }
+        for i in done..snap.size.cols { if i < split { before.push(" ") } else { after.push(" ") } }
+        if at + 1u64 >= snap.rows.len() || (at >= row && !snap.rows[at].wrapped) || at - first > 20u64 { break }
+        at += 1u64
+    }
+    after = after.trim_end().clone()
+    // Text on the far side is a right-hand prompt, not part of the command.
+    let far: bool = after.starts_with("  ")
+    let shell_suggests: bool = grey && !after.is_empty() && !far
+    .Some(ScreenLine { before, after, shell_suggests })
+}
+
+priv fn is_grey(s: vt.Style) -> bool {
+    if (s.attrs & vt.ATTR_DIM) != 0u16 { return true }
+    match s.fg.to_color() {
+        .Indexed(n) => n == 8u8 || (n >= 238u8 && n <= 246u8),
+        _ => false,
+    }
+}
+
+/// Where the command starts in a line with a prompt of a usual shape.
+priv fn after_prompt(line: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < line.len() {
+        let b: u8 = line.byte(i)
+        let arrow: bool = b == 226u8 && line[i..line.len()].starts_with("❯")
+        let size: u64 = if arrow { 3u64 } else { 1u64 }
+        if arrow || b == '$' || b == '#' || b == '%' || b == '>' {
+            let next: u64 = i + size
+            let spaced: bool = next < line.len() && line.byte(next) == ' '
+            if spaced || b == '>' {
+                let prompt: str = line[0u64..next].clone()
+                // `[user@host src]#` names only the last folder.
+                let bracketed: bool = prompt.trim_start().starts_with("[") && prompt.contains("@") && i > 0u64 && line.byte(i - 1u64) == ']'
+                if bracketed || is_prompt_line(prompt) { return .Some(line[(if spaced { next + 1u64 } else { next })..line.len()].clone()) }
+            }
+        }
+        i += size
+    }
+    .None
+}
+
+/// Whether the line, up to the cursor, may be just a prompt.
+priv fn is_bare_prompt(line: str) -> bool {
+    let t: str = line.trim().clone()
+    if t.is_empty() || t == ">" || t == ">>" { return false }
+    for end in ["$$", "#", "%", ">", "❯", "➜", "λ", "»", "✗"] { if t.ends_with(end) { return true } }
+    t.starts_with("➜")
+}
+
+/// What is typed on the line, as the screen shows it.
+pub fn TypedLine.on_screen(t: TypedLine, line: ScreenLine) -> Option<str> {
+    if after_prompt(line.before) is .Some(rest) { return .Some(rest) }
+    let .Some(prompt) = t.prompt else { return .None }
+    if line.before.starts_with(prompt) { .Some(line.before[prompt.len()..line.before.len()].clone()) } else { .None }
+}
+
+/// What the shell will have, given that the screen shows `screen`: more, while the echo is on its way.
+priv fn TypedLine.ahead(t: TypedLine, screen: str) -> str { if !t.unsure && t.sent.starts_with(screen) { t.sent.clone() } else { screen.clone() } }
+
+/// The text to look for in the history and the cells there are for the suggestion after the cursor;
+/// `.None` when none fits.
+pub fn TypedLine.lookup(t: TypedLine, line: ScreenLine) -> Option<(str, u64)> {
+    let .Some(typed) = t.on_screen(line) else { return .None }
+    if typed.trim().is_empty() { return .None }
+    let gap: u64 = line.after.len() - line.after.trim_start().len()
+    if line.after.is_empty() { return .Some((typed, 18446744073709551615u64)) }
+    if gap < 2u64 { return .None }
+    .Some((typed, gap - 2u64))
+}
+
+/// Takes a key on its way to the shell. `suggestion` is the whole command in view, if there is one;
+/// `tab_takes` says whether Tab takes it, besides →; `selected` that there is text selected, so that
+/// the key acts on it. `now_ns` is a clock that only goes forward.
+pub fn TypedLine.key(mut t: TypedLine, line: ScreenLine, suggestion: Option<str>, tab_takes: bool, selected: bool, key: Key, now_ns: u64) -> Reply {
+    let shown: Option<str> = t.on_screen(line)
+    let quiet: bool = if t.last_ns is .Some(last) { now_ns.saturating_sub(last) > SETTLED_NS } else { true }
+    if quiet && shown is .Some(screen) {
+        t.sent = screen.clone()
+        t.unsure = false
+    }
+    t.last_ns = .Some(now_ns)
+    if t.prompt.is_none() && is_bare_prompt(line.before) { t.prompt = .Some(line.before.clone()) }
+    match key {
+        .Text(s) => { t.sent.push(s) }
+        .Paste(s) => { if s.contains("\n") || s.contains("\r") { t.forget() } else { t.sent.push(s) } }
+        .Drop => { t.forget() }
+        .Backspace => {
+            if selected { t.unsure = true } else {
+                let n: u64 = t.sent.len()
+                // Back to the start of the last character.
+                while n > 0u64 && (t.sent.byte(n - 1u64) & 192u8) == 128u8 { n -= 1u64 }
+                if n > 0u64 { t.sent = t.sent[0u64..n - 1u64].clone() }
+            }
+        }
+        .Other => { t.unsure = true }
+        .Tab => { return t.take(line, suggestion, tab_takes, true) }
+        .Right => { return t.take(line, suggestion, true, false) }
+        .Enter => {
+            let out: Reply = .Pass
+            // Without anything on the screen it may be a password.
+            if t.on_screen(line) is .Some(screen) && !screen.trim().is_empty() {
+                let ahead: bool = !t.unsure && t.sent.starts_with(screen)
+                let tail: str = if ahead || line.shell_suggests || line.after.starts_with("  ") { "" } else { line.after.clone() }
+                out = .Entered(if ahead { t.sent.clone() } else { "${screen}${tail}" })
+            }
+            t.forget()
+            return out
+        }
+    }
+    .Pass
+}
+
+priv fn TypedLine.take(mut t: TypedLine, line: ScreenLine, suggestion: Option<str>, takes: bool, is_tab: bool) -> Reply {
+    if takes && is_tab && line.shell_suggests {
+        t.unsure = true
+        return .PressRight
+    }
+    if takes && suggestion is .Some(whole) && t.on_screen(line) is .Some(screen) {
+        let typed: str = t.ahead(screen)
+        if whole.len() > typed.len() && whole.starts_with(typed) {
+            t.sent = whole.clone()
+            t.unsure = false
+            return .Type(whole[typed.len()..whole.len()].clone())
+        }
+    }
+    t.unsure = true
+    .Pass
+}
+
+/// Starts over, as when the shell of the terminal starts again.
+pub fn TypedLine.forget(mut t: TypedLine) {
+    t.prompt = .None
+    t.sent = ""
+    t.unsure = false
+    t.last_ns = .None
+}
