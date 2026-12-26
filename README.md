@@ -20,13 +20,13 @@ Like zsh-autosuggestions or PSReadLine, but in the terminal and not in the shell
 
 ## Install
 
-Requires Blood 0.0.23. With Blood 0.0.19, use [`v0.1.2`](https://github.com/msalexms/blood-autosuggest/tree/v0.1.2). Blood is pre-alpha, so expect this library to change with it.
+Requires Blood 0.0.23. With Blood 0.0.19, use [`v0.1.4`](https://github.com/msalexms/blood-autosuggest/tree/v0.1.4). Blood is pre-alpha, so expect this library to change with it.
 
 In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.3" } }
+    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.5" } }
 ]
 ```
 

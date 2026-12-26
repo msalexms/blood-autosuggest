@@ -46,3 +46,15 @@ test "drops the oldest" {
     let back = History.parse(big)
     assert back.entries.len() == MAX_ENTRIES && back.entries[0].command == "echo 3"
 }
+
+test "leaves out the passwords that go in an option" {
+    for c in [
+        "curl -u ana:x1 https://x.es", "curl https://x.es https://ana:x1@y.es/a", "net user ana x1 /add", "redis-cli -h db -a x1 ping",
+        "docker login -u ana -p x1", "sqlcmd -S db -U sa -P x1", "export CLAVE=x1", "C:\\sys\\curl.exe --user ana:x1 x", "smbclient //a/b -Uana%x1",
+        "net use z: x1 /user:ana", "git clone https://ghp_abc@github.com/a/b",
+    ] { assert may_hold_a_secret(c) }
+    for c in [
+        "docker run -p 80:80 -u 1000:1000 nginx", "net user ana", "net user ana /delete", "redis-cli -p 6380", "curl https://x.es/a@b:c", "mkdir -p a/b",
+        "git push -u origin main", "ssh -p 22 ana@web", "ls ://", "python -m http.server", "curl -L https://x.es/añ",
+    ] { assert !may_hold_a_secret(c) }
+}
