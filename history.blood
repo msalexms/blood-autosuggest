@@ -88,26 +88,68 @@ priv fn index_of(s: str, what: str) -> Option<u64> { try { .Some(s.find(what)?) 
 
 priv fn family_of(place: str) -> str { place[0u64..std.text.find_byte_in(place, 0u64, place.len(), ':')].clone() }
 
-priv const SECRET_WORDS: [str; 13] = [
+priv const SECRET_WORDS: [str; 27] = [
     "passw", "asplaintext", "token", "secret", "apikey", "api_key", "api-key", "bearer", "sshpass", "credential",
-    "_key=", "authorization", "private",
+    "_key=", "authorization", "private", "passphrase", "pass=", "pass:", "pwd=", "clave", "contrase",
+    // How the keys of GitHub, GitLab, Slack and AWS begin.
+    "ghp_", "gho_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "akia", "/user:",
+]
+
+/// Programs that take a password after an option, which can also go glued to it. In lower case.
+priv const SECRET_OPTIONS: [(str, str); 27] = [
+    ("curl", "-u"), ("curl", "--user"), ("curl", "--proxy-user"), ("wget", "--user"), ("redis-cli", "-a"),
+    ("login", "-p"), ("sqlcmd", "-p"), ("bcp", "-p"), ("osql", "-p"), ("isql", "-p"), ("mongo", "-p"), ("mongosh", "-p"),
+    ("mongodump", "-p"), ("mongorestore", "-p"), ("plink", "-pw"), ("pscp", "-pw"), ("psftp", "-pw"), ("putty", "-pw"),
+    ("psexec", "-p"), ("ldapsearch", "-w"), ("ldapmodify", "-w"), ("ldapadd", "-w"), ("smbclient", "-u"), ("ipmitool", "-p"),
+    ("mosquitto_pub", "-p"), ("mosquitto_sub", "-p"), ("7z", "-p"),
 ]
 
 /// Whether a command may carry a password or a key. It prefers to leave out too many.
 pub fn may_hold_a_secret(command: str) -> bool {
     let c: str = std.text.ascii_lower_str(command)
     for word in SECRET_WORDS { if c.contains(word) { return true } }
-    // scheme://user:password@host
-    if index_of(c, "://") is .Some(at) {
-        let rest: str = c[at + 3u64..c.len()].clone()
-        let host: str = rest[0u64..std.text.find_byte_in(rest, 0u64, rest.len(), '/')].clone()
-        let sign: u64 = std.text.find_byte_in(host, 0u64, host.len(), '@')
-        if sign < host.len() && host[0u64..sign].contains(":") { return true }
-    }
+    if has_url_password(c) || has_password_option(c) { return true }
     if !c.contains("mysql") && !c.contains("mariadb") { return false }
     // Their password goes glued to -p.
     for word in c.split(" ") {
         if word.starts_with("-p") && word.len() > 2u64 && !word.contains("=") { return true }
     }
     false
+}
+
+/// Whether some address is `scheme://user:password@host`.
+priv fn has_url_password(c: str) -> bool {
+    let from: u64 = 0u64
+    while index_of(c[from..c.len()], "://") is .Some(at) {
+        from += at + 3u64
+        let rest: str = c[from..c.len()].clone()
+        let stop: u64 = std.num.min(std.text.find_byte_in(rest, 0u64, rest.len(), '/'), std.text.find_byte_in(rest, 0u64, rest.len(), ' '))
+        let host: str = rest[0u64..stop].clone()
+        let sign: u64 = std.text.find_byte_in(host, 0u64, host.len(), '@')
+        if sign < host.len() && host[0u64..sign].contains(":") { return true }
+    }
+    false
+}
+
+/// Whether a program of `SECRET_OPTIONS` is followed by its option, or it is `net user NAME PASSWORD`.
+priv fn has_password_option(c: str) -> bool {
+    let words: Vec<str> = []
+    for word in c.split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    for i in 0u64..words.len() {
+        let name: str = program_of(words[i])
+        if name == "net" && i + 3u64 < words.len() && words[i + 1u64] == "user" && !words[i + 3u64].starts_with("/") && words[i + 3u64] != "*" { return true }
+        for rule in SECRET_OPTIONS {
+            if rule.0 != name { continue }
+            for k in i + 1u64..words.len() { if words[k].starts_with(rule.1) { return true } }
+        }
+    }
+    false
+}
+
+/// The name of a program without its folder nor its `.exe`.
+priv fn program_of(word: str) -> str {
+    let from: u64 = 0u64
+    for i in 0u64..word.len() { if word.byte(i) == '/' || word.byte(i) == '\\' { from = i + 1u64 } }
+    let end: u64 = if word.ends_with(".exe") && word.len() >= from + 4u64 { word.len() - 4u64 } else { word.len() }
+    word[from..end].clone()
 }

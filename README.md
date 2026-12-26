@@ -26,7 +26,7 @@ In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.2" } }
+    Dep { name: "autosuggest", source: .Git { url: "https://github.com/msalexms/blood-autosuggest", tag: "v0.1.4" } }
 ]
 ```
 
