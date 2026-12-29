@@ -94,7 +94,7 @@ pub fn read_line(snap: vt.Snapshot) -> Option<ScreenLine> {
 
 priv fn is_grey(s: vt.Style) -> bool {
     if (s.attrs & vt.ATTR_DIM) != 0u16 { return true }
-    match s.fg.to_color() {
+    match vt.Color.from_packed(s.fg) {
         .Indexed(n) => n == 8u8 || (n >= 238u8 && n <= 246u8),
         _ => false,
     }

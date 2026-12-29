@@ -83,6 +83,16 @@ test "Tab also takes the suggestion of the shell" {
     assert press(mut two, line, .Enter) == .Entered("git st")
 }
 
+test "which greys are a suggestion of the shell" {
+    for grey in ["90", "38;5;8", "38;5;238", "38;5;240", "38;5;246"] {
+        let line = screen("PS C:\\> git st\x1b[${grey}matus\x1b[0m\x1b[4D")
+        assert line.shell_suggests && line.after == "atus"
+    }
+    for other in ["0", "31", "97", "38;5;7", "38;5;237", "38;5;247", "38;2;0;0;8", "38;2;0;0;240"] {
+        assert !screen("PS C:\\> git st\x1b[${other}matus\x1b[0m\x1b[4D").shell_suggests
+    }
+}
+
 test "only what the screen shows is remembered" {
     let t = TypedLine.new()
     // A password isn't echoed, at a prompt of its own or at one like the shell's.

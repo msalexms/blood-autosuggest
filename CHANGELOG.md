@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+For Blood 0.0.26. It does the same as 0.1.5, which is the one for Blood 0.0.23.
+
 ## 0.1.5
 
 For Blood 0.0.23. It does the same as 0.1.4, which is the one for Blood 0.0.19.
