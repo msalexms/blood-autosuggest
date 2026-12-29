@@ -51,7 +51,9 @@ match typed.key(line, suggestion, true, false, .Tab, now_ns) {
     .Type(rest) => {}                        // send this text in its place
     .PressRight => {}                        // send → in its place
     .Entered(command) => {                   // send it, and remember the command
-        if history.record("posix:ana@web", command) { /* add autosuggest.line_of(place, command) to the file */ }
+        if history.record("posix:ana@web", command) {
+            // add autosuggest.line_of("posix:ana@web", command) to the file
+        }
     }
 }
 ```
