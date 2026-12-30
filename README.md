@@ -3,6 +3,7 @@
 # blood-autosuggest
 
 [![CI](https://github.com/msalexms/blood-autosuggest/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-autosuggest/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-autosuggest?color=d3202f)](https://github.com/msalexms/blood-autosuggest/releases) ![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-d3202f) ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/msalexms/blood-autosuggest.svg)](https://bloodpkg.org/pkg/msalexms/blood-autosuggest/)
 
 **Suggests commands typed before, for terminals written in Blood.**
 
